@@ -1,9 +1,11 @@
-package entitlement
+package overdue
 
 import (
 	"math/rand/v2"
 	"testing"
 	"time"
+
+	"github.com/shutthegoatup/billing/entitlement"
 )
 
 func randomPolicy(r *rand.Rand) Policy {
@@ -12,7 +14,7 @@ func randomPolicy(r *rand.Rand) Policy {
 		p[i] = Stage{
 			Name:  string(rune('a' + i)),
 			After: time.Duration(r.IntN(60)) * day,
-			Block: Block(r.IntN(16)),
+			Block: entitlement.Block(r.IntN(16)),
 		}
 	}
 	return p
@@ -57,8 +59,8 @@ func FuzzPolicyAt(f *testing.F) {
 	f.Fuzz(func(t *testing.T, a, b, c int64, blockB, blockC uint8, now int64) {
 		p := Policy{
 			{Name: "a", After: time.Duration(a) * time.Hour},
-			{Name: "b", After: time.Duration(b) * time.Hour, Block: Block(blockB)},
-			{Name: "c", After: time.Duration(c) * time.Hour, Block: Block(blockC)},
+			{Name: "b", After: time.Duration(b) * time.Hour, Block: entitlement.Block(blockB)},
+			{Name: "c", After: time.Duration(c) * time.Hour, Block: entitlement.Block(blockC)},
 		}
 		due := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		st := p.At(due, due.Add(time.Duration(now)*time.Hour))
@@ -68,7 +70,7 @@ func FuzzPolicyAt(f *testing.F) {
 		if !st.Next.IsZero() && !st.Next.After(due.Add(time.Duration(now)*time.Hour)) {
 			t.Fatal("Next is not ahead")
 		}
-		_ = st.Check(Write)
+		_ = st.Check(entitlement.Write)
 	})
 }
 
@@ -78,11 +80,11 @@ func TestWaiveProperties(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for range 5000 {
-		st := Standing{Stage: "s", Block: Block(r.IntN(16))}
+		st := Standing{Standing: entitlement.Standing{Stage: "s", Block: entitlement.Block(r.IntN(16))}}
 		if r.IntN(2) == 0 {
 			st.Next = now.Add(time.Duration(r.IntN(100)+1) * time.Hour)
 		}
-		w := Waiver{Lifts: Block(r.IntN(16)), Until: now.Add(time.Duration(r.IntN(200)-50) * time.Hour)}
+		w := Waiver{Lifts: entitlement.Block(r.IntN(16)), Until: now.Add(time.Duration(r.IntN(200)-50) * time.Hour)}
 		got := st.Waive(now, w)
 		if got.Block&^st.Block != 0 || st.Block&^got.Block&^w.Lifts != 0 || got.Block|got.Waived != st.Block {
 			t.Fatalf("%+v waived by %+v is %+v", st, w, got)

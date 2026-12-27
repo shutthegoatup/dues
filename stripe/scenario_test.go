@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/billing/overdue"
 	"github.com/shutthegoatup/billing/stripe"
 )
 
@@ -230,11 +231,11 @@ type host struct {
 	latest map[string]stripe.Subscription
 	unpaid map[string]time.Time
 	// terms is a customer's own policy, such as an enterprise customer's longer one.
-	terms   map[string]entitlement.Policy
-	waivers map[string][]entitlement.Waiver
+	terms   map[string]overdue.Policy
+	waivers map[string][]overdue.Waiver
 }
 
-var readOnlyAfterAWeek = entitlement.Policy{
+var readOnlyAfterAWeek = overdue.Policy{
 	{Name: "grace"},
 	{Name: "read_only", After: 7 * 24 * time.Hour, Block: entitlement.BlockWrites},
 }
@@ -246,8 +247,8 @@ func newHost(f *fakeStripe, c *stripe.Client) *host {
 		now:     f.clock,
 		latest:  map[string]stripe.Subscription{},
 		unpaid:  map[string]time.Time{},
-		terms:   map[string]entitlement.Policy{},
-		waivers: map[string][]entitlement.Waiver{},
+		terms:   map[string]overdue.Policy{},
+		waivers: map[string][]overdue.Waiver{},
 	}
 }
 
@@ -285,7 +286,7 @@ func (h *host) standing(sub stripe.Subscription) entitlement.Standing {
 		policy = readOnlyAfterAWeek
 	}
 	now := h.now()
-	return policy.At(h.unpaid[sub.CustomerID], now).Waive(now, h.waivers[sub.CustomerID]...)
+	return policy.At(h.unpaid[sub.CustomerID], now).Waive(now, h.waivers[sub.CustomerID]...).Standing
 }
 
 func (h *host) createProject(subscription string) error {
@@ -498,10 +499,10 @@ func TestAReplayedEventIsRefused(t *testing.T) {
 
 func TestAStudioInvoicedByHandLapses(t *testing.T) {
 	const day = 24 * time.Hour
-	policy := entitlement.Policy{
-		{Name: entitlement.StageGrace},
-		{Name: entitlement.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
-		{Name: entitlement.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
+	policy := overdue.Policy{
+		{Name: overdue.StageGrace},
+		{Name: overdue.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
+		{Name: overdue.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
 			entitlement.BlockEntitlement | entitlement.BlockBilling},
 	}
 	due := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -564,7 +565,7 @@ func TestBeingBehindOnPayingIsTheHostsTermsNotStripes(t *testing.T) {
 		return sub.ID
 	}
 	studio, enterprise, waived := subscribe("cus_studio"), subscribe("cus_enterprise"), subscribe("cus_waived")
-	h.terms["cus_enterprise"] = entitlement.Policy{
+	h.terms["cus_enterprise"] = overdue.Policy{
 		{Name: "grace"},
 		{Name: "read_only", After: 60 * day, Block: entitlement.BlockWrites},
 	}
@@ -573,7 +574,7 @@ func TestBeingBehindOnPayingIsTheHostsTermsNotStripes(t *testing.T) {
 		h.receive(t, fake.event(sub, "past_due", true))
 	}
 	fake.advance(21 * day)
-	h.waivers["cus_waived"] = []entitlement.Waiver{{Lifts: entitlement.BlockWrites, Until: fake.clock().Add(10 * day)}}
+	h.waivers["cus_waived"] = []overdue.Waiver{{Lifts: entitlement.BlockWrites, Until: fake.clock().Add(10 * day)}}
 	for _, sub := range []string{studio, enterprise, waived} {
 		h.receive(t, fake.event(sub, "unpaid", false))
 	}
@@ -619,10 +620,10 @@ func TestALockedTenantAccruesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.terms["cus_1"] = entitlement.Policy{
-		{Name: entitlement.StageGrace},
-		{Name: entitlement.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
-		{Name: entitlement.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
+	h.terms["cus_1"] = overdue.Policy{
+		{Name: overdue.StageGrace},
+		{Name: overdue.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
+		{Name: overdue.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
 			entitlement.BlockEntitlement | entitlement.BlockBilling},
 	}
 
