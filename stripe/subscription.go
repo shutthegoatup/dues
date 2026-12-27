@@ -9,8 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"time"
-
-	"github.com/shutthegoatup/billing/entitlement"
 )
 
 // SubscriptionStatus is a Stripe subscription's status. Stripe moves it, as
@@ -80,27 +78,6 @@ func (s Subscription) Live() bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// Standing returns what the subscription's status blocks, named by the status. A trial and a
-// paid-up subscription block nothing, and nor does one whose renewal failed (past_due)
-// while Stripe retries the payment: the retry schedule is the grace period. Configure
-// Stripe to cancel the subscription or mark it unpaid when the retries run out, or
-// past_due lasts for ever. Every other status, including one whose first payment never
-// cleared, blocks the plan.
-//
-// Deprecated: a subscription's status is how Stripe's collection is going, not what the
-// tenant may do, and taking one for the other cuts a customer off on Stripe's retry
-// schedule rather than the host's terms for it. Use [Subscription.Live] for whether there
-// is a plan, and an [entitlement.Policy] measured from [Client.UnpaidSince] for what being
-// behind on paying blocks.
-func (s Subscription) Standing() entitlement.Standing {
-	switch s.Status {
-	case SubscriptionActive, SubscriptionTrialing, SubscriptionPastDue:
-		return entitlement.Standing{Stage: string(s.Status)}
-	default:
-		return entitlement.Standing{Stage: string(s.Status), Block: entitlement.BlockEntitlement}
 	}
 }
 

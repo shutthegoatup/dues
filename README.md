@@ -160,9 +160,6 @@ statuses](https://docs.stripe.com/billing/subscriptions/overview)):
 | `paused` | `active`, `canceled` | no |
 | `canceled`, `incomplete_expired` | — | no |
 
-`Subscription.Standing`, which read access from the status, is deprecated: it cut a
-customer off on Stripe's retry schedule.
-
 The host does not check moves: whatever Stripe says it is, it is.
 
 The package receives nothing itself: `Parse` takes the body and the header, however they

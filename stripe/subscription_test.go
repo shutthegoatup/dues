@@ -11,28 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/shutthegoatup/billing/entitlement"
 )
-
-func TestStandingGrantsWhileStripeRetries(t *testing.T) {
-	grants := map[SubscriptionStatus]bool{
-		SubscriptionActive: true, SubscriptionTrialing: true, SubscriptionPastDue: true,
-		SubscriptionUnpaid: false, SubscriptionIncomplete: false, SubscriptionIncompleteExpired: false,
-		SubscriptionCanceled: false, SubscriptionPaused: false, "a status Stripe adds later": false,
-	}
-	for status, want := range grants {
-		t.Run(string(status), func(t *testing.T) {
-			st := Subscription{Status: status}.Standing()
-			if got := st.Allows(entitlement.Write); got != want {
-				t.Errorf("Allows = %v, want %v", got, want)
-			}
-			if st.Stage != string(status) {
-				t.Errorf("stage %q", st.Stage)
-			}
-		})
-	}
-}
 
 func TestDecodeReadsThePeriodEndEitherSideOfBasil(t *testing.T) {
 	cases := map[string]string{
@@ -356,7 +335,6 @@ func FuzzDecode(f *testing.F) {
 		if paused := raw.PauseCollection != nil; !paused && s.CollectionPause != "" || paused && s.CollectionPause != raw.PauseCollection.Behavior {
 			t.Errorf("decode(%s) pause %q", body, s.CollectionPause)
 		}
-		_ = s.Standing()
 	})
 }
 
@@ -456,8 +434,7 @@ func TestCancelNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.method != http.MethodDelete || got.path != "/v1/subscriptions/sub_1" || s.Status != SubscriptionCanceled ||
-		s.Standing().Allows(entitlement.Read) {
+	if got.method != http.MethodDelete || got.path != "/v1/subscriptions/sub_1" || s.Status != SubscriptionCanceled || s.Live() {
 		t.Errorf("sent %s %s, got %+v", got.method, got.path, s)
 	}
 }
