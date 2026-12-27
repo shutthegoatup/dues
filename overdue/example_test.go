@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/shutthegoatup/billing/entitlement"
-	"github.com/shutthegoatup/billing/overdue"
+	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/dues/overdue"
 )
 
 func ExamplePolicy_At() {

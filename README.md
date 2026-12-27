@@ -1,7 +1,7 @@
-# billing
+# dues
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/shutthegoatup/billing.svg)](https://pkg.go.dev/github.com/shutthegoatup/billing)
-[![CI](https://github.com/shutthegoatup/billing/actions/workflows/ci.yml/badge.svg)](https://github.com/shutthegoatup/billing/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/shutthegoatup/dues.svg)](https://pkg.go.dev/github.com/shutthegoatup/dues)
+[![CI](https://github.com/shutthegoatup/dues/actions/workflows/ci.yml/badge.svg)](https://github.com/shutthegoatup/dues/actions/workflows/ci.yml)
 
 Charging for a product, for Go. Each package holds one domain, along the lines of
 [Kill Bill](https://github.com/killbill/killbill)'s modules, and the provider clients know
@@ -35,12 +35,13 @@ none of the others:
 No dependencies beyond the standard library. What a subscription buys — plans, tiers,
 limits, seats — and where it is stored stay in the product. The packages keep nothing.
 
-Status: v0.x. The API may change between minor versions until v1.
+Status: v0.x. The API may change between minor versions until v1. Up to v0.9.0 this module was
+`github.com/shutthegoatup/billing`; those versions still install under that name.
 
 ## Install
 
 ```sh
-go get github.com/shutthegoatup/billing/stripe  # or /adyen, /entitlement, /overdue, /problem
+go get github.com/shutthegoatup/dues/stripe  # or /adyen, /entitlement, /overdue, /problem
 ```
 
 Go 1.26 or later.

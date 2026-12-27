@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/shutthegoatup/billing/internal/transport"
+	"github.com/shutthegoatup/dues/internal/transport"
 )
 
 func TestPlainHTTPIsOnlyForThisMachine(t *testing.T) {

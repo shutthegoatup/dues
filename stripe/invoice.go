@@ -132,7 +132,7 @@ func (c *Client) Invoices(ctx context.Context, p InvoiceParams) (invoices []Invo
 }
 
 // UnpaidSince returns when the oldest invoice a customer still owes was due, or zero when
-// it owes nothing. That is what a [github.com/shutthegoatup/billing/overdue.Policy]
+// it owes nothing. That is what a [github.com/shutthegoatup/dues/overdue.Policy]
 // measures from, so access is decided by the host's policy for that customer, not by
 // Stripe's subscription status, and a customer who pays by invoice, by card or outside
 // Stripe ([Client.MarkPaidOutOfBand]) is held to the same rule. Store it for the customer

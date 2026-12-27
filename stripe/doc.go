@@ -32,7 +32,7 @@
 //
 // Getting paid and access are separate. Stripe collects, and its subscription status says
 // how collecting is going. What a tenant may do while behind on paying is the host's terms
-// for it: a [github.com/shutthegoatup/billing/overdue.Policy] measured from when its oldest
+// for it: a [github.com/shutthegoatup/dues/overdue.Policy] measured from when its oldest
 // unpaid invoice was due, which [Client.UnpaidSince] reads and the host stores on every
 // invoice event. A request is then checked against what was stored:
 //
@@ -44,7 +44,7 @@
 // Only an open invoice is owed: marking one uncollectible forgives it, so Stripe must leave
 // an invoice past due when its retries run out, never mark it uncollectible.
 //
-// A standing that has [github.com/shutthegoatup/billing/entitlement.BlockBilling] stops
+// A standing that has [github.com/shutthegoatup/dues/entitlement.BlockBilling] stops
 // charges accruing: on each change of standing, and at its Next, the host compares
 // [Subscription.CollectionPause] with what the standing wants and calls
 // [Client.SetCollectionPaused] when they differ. Nothing does it automatically.

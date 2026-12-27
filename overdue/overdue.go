@@ -1,7 +1,7 @@
 // Package overdue works out a tenant's billing standing from how long it has owed.
 //
 // A [Policy] is a host's terms: stages after an unpaid due date, each with what it blocks.
-// The due date is one [github.com/shutthegoatup/billing/stripe.Client.UnpaidSince] reads,
+// The due date is one [github.com/shutthegoatup/dues/stripe.Client.UnpaidSince] reads,
 // or the host's own record for a tenant invoiced by hand. The policy may differ from one
 // tenant to the next, so a failed payment changes nothing by itself: only time past the
 // due date does.
@@ -24,7 +24,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/dues/entitlement"
 )
 
 // The canonical names of a standing's stages. [StageActive] is the stage before a

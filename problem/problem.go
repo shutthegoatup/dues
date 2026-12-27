@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/dues/entitlement"
 )
 
 func typeOf(r entitlement.Reason) string {

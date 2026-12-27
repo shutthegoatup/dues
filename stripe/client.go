@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/shutthegoatup/billing/internal/transport"
+	"github.com/shutthegoatup/dues/internal/transport"
 )
 
 // APIVersion is the Stripe API version every request is pinned to. Webhook endpoints

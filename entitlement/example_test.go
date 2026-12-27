@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/dues/entitlement"
 )
 
 func ExampleStanding_Check() {

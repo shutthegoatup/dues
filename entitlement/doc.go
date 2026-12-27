@@ -11,7 +11,7 @@
 //
 // None of them acts by itself. [Standing.Allows] refuses the [Access] each covers, and
 // BlockBilling refuses nothing: the host reconciles its provider with it, such as with
-// [github.com/shutthegoatup/billing/stripe.Client.SetCollectionPaused]. Paying, a link to
+// [github.com/shutthegoatup/dues/stripe.Client.SetCollectionPaused]. Paying, a link to
 // pay or update a card, and cancelling are never refused.
 //
 // A standing usually comes from how long the tenant has owed, which package overdue works

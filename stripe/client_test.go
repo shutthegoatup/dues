@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shutthegoatup/billing/internal/transport"
+	"github.com/shutthegoatup/dues/internal/transport"
 )
 
 func TestRequestFailures(t *testing.T) {

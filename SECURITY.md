@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report a vulnerability privately, through
-[GitHub's security advisories](https://github.com/shutthegoatup/billing/security/advisories/new),
+[GitHub's security advisories](https://github.com/shutthegoatup/dues/security/advisories/new),
 not in a public issue. Say what you found, how to reproduce it and which version you used.
 
 You should have an answer within a week. A fix is released as a new version, with an
@@ -13,7 +13,7 @@ advisory that credits you unless you ask otherwise.
 
 Until v1, only the latest release gets fixes.
 
-## What billing trusts
+## What dues trusts
 
 - Stripe and Adyen, over TLS, with the key each is given.
 - Not a webhook's sender: an event is read only once its signature matches one of the

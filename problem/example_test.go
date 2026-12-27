@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/shutthegoatup/billing/entitlement"
-	"github.com/shutthegoatup/billing/problem"
+	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/dues/problem"
 )
 
 func ExampleProblem() {

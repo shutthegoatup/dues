@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/shutthegoatup/billing/internal/transport"
+	"github.com/shutthegoatup/dues/internal/transport"
 )
 
 // APIVersion is the Checkout API version every request uses.

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/dues/entitlement"
 )
 
 const day = 24 * time.Hour

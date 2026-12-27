@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/shutthegoatup/billing/adyen"
+	"github.com/shutthegoatup/dues/adyen"
 )
 
 func ExampleClient_Charge() {

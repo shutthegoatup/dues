@@ -71,7 +71,7 @@ const (
 // trial, or a subscription that is active, past due, unpaid or whose first payment has not
 // cleared yet. One canceled, paused or whose first payment expired is not. Whether a live
 // subscription's tenant is behind on paying is a separate question, which
-// [Client.UnpaidSince] and the host's [github.com/shutthegoatup/billing/overdue.Policy]
+// [Client.UnpaidSince] and the host's [github.com/shutthegoatup/dues/overdue.Policy]
 // answer.
 func (s Subscription) Live() bool {
 	switch s.Status {
@@ -304,7 +304,7 @@ type CollectionParams struct {
 }
 
 // SetCollectionPaused pauses or resumes collecting a subscription's payments: what a host
-// does while a standing has [github.com/shutthegoatup/billing/entitlement.BlockBilling].
+// does while a standing has [github.com/shutthegoatup/dues/entitlement.BlockBilling].
 // While paused, each invoice the subscription raises is voided, so nothing accrues for the
 // period, and its status stays as it was. An invoice raised before the pause is still open
 // and still retried, and paying it is what ends the standing that paused collection.

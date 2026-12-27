@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shutthegoatup/billing/entitlement"
-	"github.com/shutthegoatup/billing/problem"
+	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/dues/problem"
 )
 
 func TestADenialIsWrittenAsMayiWritesIt(t *testing.T) {
