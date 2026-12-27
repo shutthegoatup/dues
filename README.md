@@ -101,7 +101,8 @@ customer, so the standing comes from what was stored:
 if !sub.Live() { // canceled, paused, or its first payment expired: no plan
 	return mayi.Standing{Stage: string(sub.Status), Blocks: []mayi.Block{mayi.BlockEntitlement}}
 }
-return org.Terms.At(org.UnpaidSince, now).Waive(now, org.Waivers...).Standing
+st := org.Terms.At(org.UnpaidSince, now).Waive(now, org.Waivers...)
+return st.Standing
 ```
 
 `org.Terms` is an `overdue.Policy`. It is usually the product's default, but it can be
@@ -222,6 +223,9 @@ st := terms.At(studio.UnpaidSince, now).Waive(now, studio.Waivers...)
 ```
 
 `st.Standing` is a `mayi.Standing`: return it from the `Standing` source of mayi's checks.
+Name every stage, even one that blocks nothing: mayi has no answer for a standing whose
+stage has no name, as the zero `Standing` is. A tenant that owes nothing is `StageActive`,
+which `At` gives for a zero due date.
 
 A standing is worked out when it is asked for, never stored, so it cannot go stale. What
 should happen as a stage begins, such as an email saying the account is now read-only, is

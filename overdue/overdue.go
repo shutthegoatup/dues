@@ -40,6 +40,8 @@ const (
 
 // Stage is one step of a [Policy]: from After past the due date, its blocks apply.
 type Stage struct {
+	// Name is needed even by a stage that blocks nothing: mayi has no answer for a standing
+	// whose stage has no name.
 	Name   string
 	After  time.Duration
 	Blocks []mayi.Block
