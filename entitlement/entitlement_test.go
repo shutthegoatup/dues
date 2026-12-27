@@ -1,11 +1,9 @@
 package entitlement
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -17,16 +15,6 @@ func TestCheckNamesTheStage(t *testing.T) {
 	d, ok := errors.AsType[*Denial](fmt.Errorf("creating a workspace: %w", st.Check(Write)))
 	if !ok || d.Reason() != ReasonStanding || d.Stage() != "read_only" {
 		t.Errorf("denial %+v", d)
-	}
-}
-
-func TestADenialIsAProblemWithTheProductsDetail(t *testing.T) {
-	d := Limit("members", 5, 5)
-	d.Detail = "Ask an owner to add seats."
-	const want = `{"type":"https://shutthegoatup.com/mayi/problems/quota","title":"Limit reached","status":403,` +
-		`"detail":"Ask an owner to add seats.","quota":{"name":"members","used":5,"hardLimit":5}}`
-	if got, err := json.Marshal(d); err != nil || string(got) != want {
-		t.Errorf("got %s, %v\nwant %s", got, err, want)
 	}
 }
 
@@ -44,28 +32,6 @@ func TestErrorIsTheDetailOrASentenceFromTheFacts(t *testing.T) {
 				t.Errorf("Error = %q, want %q", got, want)
 			}
 		})
-	}
-}
-
-func TestADenialMarshalsAsAProblemHoweverItIsHeld(t *testing.T) {
-	d := Limit("members", 5, 5)
-	byValue, err := json.Marshal(*d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inStruct, err := json.Marshal(struct{ Error Denial }{*d})
-	if err != nil {
-		t.Fatal(err)
-	}
-	byPointer, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(byValue) != string(byPointer) || !strings.Contains(string(inStruct), string(byPointer)) {
-		t.Errorf("by value %s, in a struct %s, by pointer %s", byValue, inStruct, byPointer)
-	}
-	if null, err := json.Marshal((*Denial)(nil)); err != nil || string(null) != "null" {
-		t.Errorf("a nil denial marshals as %s, %v", null, err)
 	}
 }
 

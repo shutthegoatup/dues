@@ -1,9 +1,7 @@
 package entitlement
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"unicode/utf8"
 )
 
@@ -21,26 +19,6 @@ const (
 	ReasonQuota Reason = "quota"
 )
 
-func (r Reason) problemType() string {
-	switch r {
-	case ReasonStanding, ReasonEntitlement, ReasonQuota:
-		return "https://shutthegoatup.com/mayi/problems/" + string(r)
-	}
-	return "about:blank"
-}
-
-func (r Reason) title() string {
-	switch r {
-	case ReasonStanding:
-		return "Billing standing does not allow this"
-	case ReasonEntitlement:
-		return "Not included in the plan"
-	case ReasonQuota:
-		return "Limit reached"
-	}
-	return http.StatusText(http.StatusForbidden)
-}
-
 // Denial is a request refused because of what the tenant pays for, not who is asking. It
 // is used as a *Denial, which is the error; find one in a chain with errors.AsType.
 //
@@ -50,9 +28,10 @@ func (r Reason) title() string {
 //
 // A Denial with no reason is a plain refusal, which tells a client only that the answer is
 // no. The zero Denial is one, and so is one made without a fact its reason needs.
+//
+// Package problem writes one for a client. encoding/json does not: it sees only Detail.
 type Denial struct {
-	// Detail is a sentence for a person, in the product's own words and language, written
-	// as the problem's detail. Empty writes none.
+	// Detail is a sentence for a person, in the product's own words and language, or empty.
 	Detail string
 
 	reason      Reason
@@ -126,51 +105,4 @@ func (d *Denial) Error() string {
 		return fmt.Sprintf("your plan's %s limit of %d is reached", d.name, d.limit)
 	}
 	return "not allowed"
-}
-
-// MarshalJSON returns the RFC 9457 problem mayi defines for the reason: its type and
-// title, status 403, the Detail, and the facts in a member named after the reason. A
-// plain refusal is an about:blank problem.
-func (d Denial) MarshalJSON() ([]byte, error) {
-	type standing struct {
-		Stage string `json:"stage"`
-	}
-	type entitlement struct {
-		Feature string `json:"feature"`
-	}
-	type quota struct {
-		Name      string `json:"name"`
-		Used      int64  `json:"used"`
-		HardLimit int64  `json:"hardLimit"`
-	}
-	problem := struct {
-		Type        string       `json:"type"`
-		Title       string       `json:"title"`
-		Status      int          `json:"status"`
-		Detail      string       `json:"detail,omitempty"`
-		Standing    *standing    `json:"standing,omitempty"`
-		Entitlement *entitlement `json:"entitlement,omitempty"`
-		Quota       *quota       `json:"quota,omitempty"`
-	}{Type: d.reason.problemType(), Title: d.reason.title(), Status: http.StatusForbidden, Detail: d.Detail}
-	switch d.reason {
-	case ReasonStanding:
-		problem.Standing = &standing{d.name}
-	case ReasonEntitlement:
-		problem.Entitlement = &entitlement{d.name}
-	case ReasonQuota:
-		problem.Quota = &quota{d.name, d.used, d.limit}
-	}
-	return json.Marshal(problem)
-}
-
-// ServeHTTP writes the denial as an application/problem+json response.
-func (d *Denial) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	body, err := json.Marshal(d)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(http.StatusForbidden)
-	_, _ = w.Write(body)
 }
