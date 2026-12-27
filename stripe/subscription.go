@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/dues/entitlement"
 )
 
 // SubscriptionStatus is a Stripe subscription's status. Stripe moves it, as

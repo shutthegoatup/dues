@@ -11,11 +11,11 @@
 //
 // None of them acts by itself. [Standing.Allows] refuses the [Access] each covers, and
 // BlockBilling refuses nothing: the host reconciles its provider with it, such as with
-// [github.com/shutthegoatup/billing/stripe.Client.SetCollectionPaused]. Paying, a link to
+// [github.com/shutthegoatup/dues/stripe.Client.SetCollectionPaused]. Paying, a link to
 // pay or update a card, and cancelling are never refused.
 //
 // A standing comes from a [Policy] of stages after an unpaid due date, such as one
-// [github.com/shutthegoatup/billing/stripe.Client.UnpaidSince] reads, or the host's own
+// [github.com/shutthegoatup/dues/stripe.Client.UnpaidSince] reads, or the host's own
 // record for a tenant invoiced by hand. The stages share the names [StageGrace],
 // [StageReadOnly] and [StageLocked] across products.
 //

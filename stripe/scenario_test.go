@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shutthegoatup/billing/entitlement"
-	"github.com/shutthegoatup/billing/stripe"
+	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/dues/stripe"
 )
 
 const secret = "whsec_scenario"

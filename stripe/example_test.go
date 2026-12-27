@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"time"
 
-	"github.com/shutthegoatup/billing/stripe"
+	"github.com/shutthegoatup/dues/stripe"
 )
 
 // stripeAPI stands in for api.stripe.com in the examples.
