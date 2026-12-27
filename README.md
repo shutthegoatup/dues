@@ -3,7 +3,9 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/shutthegoatup/billing.svg)](https://pkg.go.dev/github.com/shutthegoatup/billing)
 [![CI](https://github.com/shutthegoatup/billing/actions/workflows/ci.yml/badge.svg)](https://github.com/shutthegoatup/billing/actions/workflows/ci.yml)
 
-Charging for a product, for Go, in three packages:
+Charging for a product, for Go. Each package holds one domain, along the lines of
+[Kill Bill](https://github.com/killbill/killbill)'s modules, and the provider clients know
+none of the others:
 
 - `stripe`: a Stripe Billing client, for when Stripe runs the billing engine.
   - Customers, and subscriptions to one price in some quantity: create, change the quantity
@@ -21,9 +23,14 @@ Charging for a product, for Go, in three packages:
   charged to it without the shopper, refunds, stored cards, and verified notifications.
   Nothing in it has been run against Adyen yet, only against its API specification.
 - `entitlement`: what a tenant's billing blocks now, in Kill Bill's terms (writes, the
-  entitlement, billing changes, billing itself), from stages after an unpaid due date; and
-  the problem a request is refused with because of the plan, its standing or a limit, as
-  [mayi](https://github.com/shutthegoatup/mayi) defines it. It knows no provider.
+  entitlement, billing changes, billing itself), and the refusal of a request because of
+  the plan, its standing or a limit.
+- `overdue`: a tenant's standing from how long it has owed: stages after an unpaid due
+  date, and waivers that lift some of a stage's blocks until a time.
+- `problem`: a refusal written over HTTP, as the RFC 9457 problem that
+  [mayi](https://github.com/shutthegoatup/mayi) defines for its reason.
+
+`overdue` and `problem` import `entitlement`, which imports none of them.
 
 No dependencies beyond the standard library. What a subscription buys — plans, tiers,
 limits, seats — and where it is stored stay in the product. The packages keep nothing.
@@ -33,7 +40,7 @@ Status: v0.x. The API may change between minor versions until v1.
 ## Install
 
 ```sh
-go get github.com/shutthegoatup/billing/stripe  # or /adyen, /entitlement
+go get github.com/shutthegoatup/billing/stripe  # or /adyen, /entitlement, /overdue, /problem
 ```
 
 Go 1.26 or later.
@@ -99,7 +106,7 @@ st := org.Terms.At(org.UnpaidSince, now).Waive(now, org.Waivers...)
 return st.Check(access) // nil, or an *entitlement.Denial
 ```
 
-`org.Terms` is an `entitlement.Policy`. It is usually the product's default, but it can be
+`org.Terms` is an `overdue.Policy`. It is usually the product's default, but it can be
 longer for a customer on sixty-day terms, or empty for one that is never cut off. A
 waiver from the CRM keeps a customer working while a renewal is agreed. A customer who
 pays in cash, by cheque or by bank transfer is recorded with `MarkPaidOutOfBand`, and
@@ -193,7 +200,7 @@ default: // not paid, and a *adyen.Refusal says why: charge again on the host's 
 ```
 
 Only an authorised charge returns a nil error. While a tenant is unpaid, its standing
-comes from `entitlement.Policy.At(org.PaidUntil, now)`, as for a tenant invoiced by hand.
+comes from `overdue.Policy.At(org.PaidUntil, now)`, as for a tenant invoiced by hand.
 
 `Webhook.Parse` verifies each notification's HMAC signature against the endpoint's keys
 and refuses a batch with any bad one. Adyen's notifications carry no time they were
@@ -201,7 +208,7 @@ signed, so there is no window against replays: the host counts each notification
 keyed by its PSP reference, event code and success, and keeps the endpoint behind HTTPS
 and basic authentication.
 
-## Entitlement
+## Standing and refusals
 
 Each product keeps what its plans include. What it shares is how billing's state reaches
 the access check, and how a refusal looks.
@@ -209,10 +216,10 @@ the access check, and how a refusal looks.
 ```go
 // From when the tenant's oldest unpaid invoice was due: stripe.Client.UnpaidSince, or the
 // host's own record for a tenant invoiced by hand.
-st := entitlement.Policy{
-	{Name: entitlement.StageGrace},
-	{Name: entitlement.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
-	{Name: entitlement.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
+st := overdue.Policy{
+	{Name: overdue.StageGrace},
+	{Name: overdue.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
+	{Name: overdue.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
 		entitlement.BlockEntitlement | entitlement.BlockBilling},
 }.At(studio.UnpaidSince, time.Now())
 
@@ -276,9 +283,15 @@ can take out another. Paying, the portal and its card flow, and cancelling are n
 
 `Check` treats a blocked entitlement as a locked account and refuses even reads; a product
 with a free plan to fall back to asks `Blocks(entitlement.BlockEntitlement)` first and checks
-the free plan's limits instead. A `Denial` is an error and an `http.Handler`, written as the
-RFC 9457 problem that [mayi](https://github.com/shutthegoatup/mayi) defines for its reason.
-Find one in an error chain with `errors.AsType[*entitlement.Denial](err)`:
+the free plan's limits instead. A `Denial` is an error, and package `problem` answers a request with
+it, as the RFC 9457 problem that [mayi](https://github.com/shutthegoatup/mayi) defines for
+its reason:
+
+```go
+if d, ok := errors.AsType[*entitlement.Denial](err); ok {
+	problem.Problem{Denial: d}.ServeHTTP(w, r)
+}
+```
 
 ```json
 {"type": "https://shutthegoatup.com/mayi/problems/quota", "title": "Limit reached",

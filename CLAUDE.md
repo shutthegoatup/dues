@@ -1,6 +1,6 @@
 # billing
 
-Stripe Billing, Adyen payments, and provider-neutral entitlement, for Go. README.md and CONTRIBUTING.md say how to build and test.
+Stripe Billing and Adyen payments, and what a tenant that owes may do, for Go. README.md and CONTRIBUTING.md say how to build and test.
 
 ## Shared resources
 
