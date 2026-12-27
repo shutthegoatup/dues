@@ -1,22 +1,21 @@
-// Package overdue works out a tenant's billing standing from how long it has owed.
+// Package overdue works out a tenant's billing standing from how long it has owed: a
+// [Policy] of stages after an unpaid due date, each with what it blocks, and [Waiver]s that
+// lift some of those blocks for a time.
 //
-// A [Policy] is a host's terms: stages after an unpaid due date, each with what it blocks.
-// The due date is one [github.com/shutthegoatup/dues/stripe.Client.UnpaidSince] reads,
-// or the host's own record for a tenant invoiced by hand. The policy may differ from one
-// tenant to the next, so a failed payment changes nothing by itself: only time past the
-// due date does.
+// The due date is the app's to supply, such as from
+// [github.com/shutthegoatup/dues/stripe.Client.UnpaidSince] or its own record of a tenant
+// invoiced by hand, and the policy may differ from one tenant to the next. So a failed
+// payment changes nothing by itself: only time past the due date does.
 //
-//	st := policy.At(due, now).Waive(now, waivers...)
-//	if err := st.Check(entitlement.Write); err != nil {
-//		return err // an *entitlement.Denial
-//	}
+// A standing decides nothing. [mayi] does: a [Standing] holds a [mayi.Standing], one of the
+// inputs of its checks. The blocks are mayi's, and three follow Kill Bill's blocking states:
 //
-// A [Waiver] lifts some of a stage's blocks until a time, such as a grant from the CRM that
-// keeps a tenant out of a lock while its renewal is agreed. One that lifts every block is
-// Kill Bill's OVERDUE_ENFORCEMENT_OFF, except that it ends.
+//	mayi.BlockWrites       (none)            read-only
+//	mayi.BlockEntitlement  blockEntitlement  the plan grants nothing, not even reads
+//	mayi.BlockChange       blockChange       no change of plan or subscription
+//	mayi.BlockBilling      blockBilling      nothing accrues
 //
-// What the blocks mean, and what they refuse, is package entitlement's, as Kill Bill's
-// overdue module sets the blocking states its entitlement module defines.
+// BlockBilling refuses nothing: an app acts on it by pausing collection at its provider.
 package overdue
 
 import (
@@ -24,98 +23,96 @@ import (
 	"slices"
 	"time"
 
-	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/mayi"
 )
 
-// The canonical names of a standing's stages. [StageActive] is the stage before a
-// [Policy]'s first; the others are names for a policy's stages that every product shares,
-// so a client can tell them apart without knowing the product.
+// Names for stages, shared so that a client can tell them apart without knowing the app.
 const (
-	// StageActive blocks nothing because nothing is owed.
+	// StageActive is the stage before a [Policy]'s first, and of a tenant that owes nothing.
 	StageActive = "active"
 	// StageGrace is owing, with nothing blocked yet.
 	StageGrace = "grace"
-	// StageReadOnly is usually [entitlement.BlockWrites] | [entitlement.BlockChange].
+	// StageReadOnly usually blocks writes and changes.
 	StageReadOnly = "read_only"
-	// StageLocked is usually every block.
+	// StageLocked usually has every block.
 	StageLocked = "locked"
 )
 
 // Stage is one step of a [Policy]: from After past the due date, its blocks apply.
 type Stage struct {
-	Name  string
-	After time.Duration
-	Block entitlement.Block
+	Name   string
+	After  time.Duration
+	Blocks []mayi.Block
 }
 
-// Policy is what happens to a tenant that has not paid by its due date, one stage after
-// another. Before the first stage the tenant's stage is [StageActive]. Of two stages with
-// the same After, the later in the policy applies.
-//
-//	overdue.Policy{
-//		{Name: overdue.StageGrace},
-//		{Name: overdue.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
-//		{Name: overdue.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
-//			entitlement.BlockEntitlement | entitlement.BlockBilling},
-//	}
+// Policy is what happens to a tenant that has not paid by its due date. Its stages may be
+// in any order, and each replaces the one before, so a stage names all it blocks. Of two
+// with the same After, the later in the policy applies.
 type Policy []Stage
 
+// Standing is a tenant's standing at a moment, and when to work it out again.
+type Standing struct {
+	mayi.Standing
+	// Next is when the standing next changes if nothing is paid, or zero if it does not.
+	Next time.Time
+	// Waived is what the stage blocks and a [Waiver] has lifted.
+	Waived []mayi.Block
+}
+
 // At returns the standing, at now, of a tenant whose payment fell due at due. A zero due
-// means nothing is owed.
+// means nothing is owed. A zero now gives the zero Standing, which is not known.
 func (p Policy) At(due, now time.Time) Standing {
-	st := Standing{Standing: entitlement.Standing{Stage: StageActive}}
+	if now.IsZero() {
+		return Standing{}
+	}
+	st := Standing{Standing: mayi.Standing{Stage: StageActive}}
 	if due.IsZero() {
 		return st
 	}
-	for _, stage := range p.ordered() {
+	byAfter := func(a, b Stage) int { return cmp.Compare(a.After, b.After) }
+	for _, stage := range slices.SortedStableFunc(slices.Values(p), byAfter) {
 		start := due.Add(stage.After)
 		if now.Before(start) {
 			st.Next = start
 			return st
 		}
-		st = Standing{Standing: entitlement.Standing{Stage: stage.Name, Block: stage.Block}}
+		st.Standing = mayi.Standing{Stage: stage.Name, Blocks: slices.Clone(stage.Blocks)}
 	}
 	return st
 }
 
-func (p Policy) ordered() Policy {
-	return slices.SortedStableFunc(slices.Values(p), func(a, b Stage) int { return cmp.Compare(a.After, b.After) })
-}
+// Blocked reports whether b applies now, such as [mayi.BlockBilling] to pause collection.
+func (s Standing) Blocked(b mayi.Block) bool { return slices.Contains(s.Blocks, b) }
 
-// Standing is a tenant's standing at a moment, and when to work it out again.
-type Standing struct {
-	entitlement.Standing
-	// Next is when the next stage starts, if one is due without anything being paid, and
-	// zero otherwise. It is when to schedule what should happen as that stage begins.
-	Next time.Time
-	// Waived is what a [Waiver] lifted: blocks the stage has that do not apply now.
-	Waived entitlement.Block
-}
-
-// Waiver lifts some of a standing's blocks until a time, such as keeping a tenant out of a
-// lock while its renewal is agreed. It always ends, since one that did not would be
-// access given away and forgotten: a waiver with a zero Until lifts nothing. The host
-// stores who granted it and why. One that lifts every block is Kill Bill's
-// OVERDUE_ENFORCEMENT_OFF, except that it ends.
+// Waiver lifts some of a standing's blocks until a time, such as to keep a tenant out of a
+// lock while its renewal is agreed. It always ends: one with a zero Until lifts nothing.
+// The app stores who granted it and why.
 type Waiver struct {
-	Lifts entitlement.Block
+	Lifts []mayi.Block
 	Until time.Time
 }
 
-// Waive returns s with what the waivers lift, of those not ended at now, removed from its
-// blocks and recorded in Waived. Next is no later than the end of a waiver that lifted
-// something, so the standing is worked out again by the time a block returns.
+// Waive returns s without the blocks that the waivers lift, of those not ended at now. Next
+// is then when the first of those blocks returns, if that is sooner. With a zero now they lift nothing.
 func (s Standing) Waive(now time.Time, waivers ...Waiver) Standing {
-	for _, w := range waivers {
-		lifted := s.Block & w.Lifts
-		if lifted == 0 || !now.Before(w.Until) {
+	var blocks []mayi.Block
+	waived := slices.Clone(s.Waived)
+	for _, b := range s.Blocks {
+		var until time.Time
+		for _, w := range waivers {
+			if slices.Contains(w.Lifts, b) && w.Until.After(until) {
+				until = w.Until
+			}
+		}
+		if now.IsZero() || !now.Before(until) {
+			blocks = append(blocks, b)
 			continue
 		}
-		s.Block &^= lifted
-		s.Waived |= lifted
-		if s.Next.IsZero() || w.Until.Before(s.Next) {
-			s.Next = w.Until
+		waived = append(waived, b)
+		if s.Next.IsZero() || until.Before(s.Next) {
+			s.Next = until
 		}
 	}
+	s.Blocks, s.Waived = blocks, waived
 	return s
 }

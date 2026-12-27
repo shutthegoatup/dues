@@ -1,133 +1,193 @@
-package overdue
+package overdue_test
 
 import (
+	"math/rand/v2"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
-	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/dues/overdue"
+	"github.com/shutthegoatup/mayi"
 )
 
 const day = 24 * time.Hour
 
-var invoiced = Policy{
-	{Name: "locked", After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockEntitlement},
-	{Name: "grace", After: 0},
-	{Name: "read_only", After: 7 * day, Block: entitlement.BlockWrites},
+var (
+	due      = time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	every    = []mayi.Block{mayi.BlockWrites, mayi.BlockEntitlement, mayi.BlockChange, mayi.BlockBilling}
+	readOnly = []mayi.Block{mayi.BlockWrites, mayi.BlockChange}
+	policy   = overdue.Policy{
+		{Name: overdue.StageLocked, After: 37 * day, Blocks: every},
+		{Name: overdue.StageGrace},
+		{Name: overdue.StageReadOnly, After: 7 * day, Blocks: readOnly},
+	}
+)
+
+func standing(stage string, next time.Time, blocks ...mayi.Block) overdue.Standing {
+	return overdue.Standing{Standing: mayi.Standing{Stage: stage, Blocks: blocks}, Next: next}
 }
 
-func TestPolicyAt(t *testing.T) {
-	due := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
-	cases := []struct {
-		now        time.Time
-		stage      string
-		reads      bool
-		writes     bool
-		next       time.Time
-		hasNoStage bool
+func same(a, b overdue.Standing) bool {
+	return a.Stage == b.Stage && a.Next.Equal(b.Next) && slices.Equal(a.Blocks, b.Blocks) && slices.Equal(a.Waived, b.Waived)
+}
+
+func TestEachStageStartsOnItsMoment(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		due, now time.Time
+		want     overdue.Standing
 	}{
-		{now: due.Add(-time.Second), stage: "active", reads: true, writes: true, next: due},
-		{now: due, stage: "grace", reads: true, writes: true, next: due.Add(7 * day)},
-		{now: due.Add(7*day - time.Second), stage: "grace", reads: true, writes: true, next: due.Add(7 * day)},
-		{now: due.Add(7 * day), stage: "read_only", reads: true, writes: false, next: due.Add(37 * day)},
-		{now: due.Add(37 * day), stage: "locked", reads: false, writes: false, hasNoStage: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.now.Sub(due).String(), func(t *testing.T) {
-			st := invoiced.At(due, tc.now)
-			if st.Stage != tc.stage || st.Allows(entitlement.Read) != tc.reads || st.Allows(entitlement.Write) != tc.writes {
-				t.Errorf("At = %+v", st)
-			}
-			switch {
-			case tc.hasNoStage && !st.Next.IsZero():
-				t.Errorf("Next = %v after the last stage", st.Next)
-			case !tc.hasNoStage && (st.Next.IsZero() || !st.Next.Equal(tc.next)):
-				t.Errorf("Next = %v, want %v", st.Next, tc.next)
+		{"nothing owed", time.Time{}, due, standing("active", time.Time{})},
+		{"not yet due", due, due.Add(-1), standing("active", due)},
+		{"due", due, due, standing("grace", due.Add(7*day))},
+		{"last of grace", due, due.Add(7*day - 1), standing("grace", due.Add(7*day))},
+		{"read-only", due, due.Add(7 * day), standing("read_only", due.Add(37*day), readOnly...)},
+		{"locked", due, due.Add(37 * day), standing("locked", time.Time{}, every...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := policy.At(tc.due, tc.now); !same(got, tc.want) {
+				t.Errorf("At = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestNothingOwedIsActive(t *testing.T) {
-	if st := invoiced.At(time.Time{}, time.Now()); st.Stage != "active" || st.Block != 0 {
-		t.Errorf("At = %+v", st)
-	}
-}
-
-func TestOfStagesWithTheSameAfterTheLaterApplies(t *testing.T) {
-	p := Policy{{Name: "grace", After: 0}, {Name: "read_only", After: 0, Block: entitlement.BlockWrites}}
-	due := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	if st := p.At(due, due); st.Stage != "read_only" {
-		t.Errorf("At = %+v, want read_only", st)
+func TestOfStagesAtTheSameTimeTheLaterApplies(t *testing.T) {
+	p := overdue.Policy{{Name: "first"}, {Name: "second"}}
+	if got := p.At(due, due); got.Stage != "second" {
+		t.Errorf("Stage = %q, want second", got.Stage)
 	}
 }
 
 func TestAWaiverLiftsWhatItNamesUntilItEnds(t *testing.T) {
-	due := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
-	until := due.Add(14 * day)
-	keepWriting := Waiver{Lifts: entitlement.BlockWrites, Until: until}
-
-	st := invoiced.At(due, due.Add(8*day)).Waive(due.Add(8*day), keepWriting)
-	if st.Stage != "read_only" || !st.Allows(entitlement.Write) || st.Waived != entitlement.BlockWrites || st.Block != 0 || !st.Next.Equal(until) {
-		t.Errorf("during the waiver: %+v", st)
+	now := due.Add(40 * day)
+	soon, later := now.Add(3*day), now.Add(10*day)
+	locked := policy.At(due, now)
+	lift := func(until time.Time, blocks ...mayi.Block) overdue.Waiver {
+		return overdue.Waiver{Lifts: blocks, Until: until}
 	}
-	if st := invoiced.At(due, until).Waive(until, keepWriting); st.Allows(entitlement.Write) || st.Waived != 0 {
-		t.Errorf("as the waiver ends: %+v", st)
+	waived := func(st overdue.Standing, blocks ...mayi.Block) overdue.Standing {
+		st.Waived = blocks
+		return st
 	}
-	locked := invoiced.At(due, due.Add(40*day)).Waive(due.Add(40*day), Waiver{Lifts: entitlement.BlockWrites, Until: due.Add(60 * day)})
-	if locked.Allows(entitlement.Read) || locked.Block != entitlement.BlockEntitlement || locked.Waived != entitlement.BlockWrites {
-		t.Errorf("a waiver of changes lifted the plan block: %+v", locked)
-	}
-}
-
-func TestAWaiverWithNoEndLiftsNothing(t *testing.T) {
-	st := Standing{Standing: entitlement.Standing{Stage: "locked", Block: entitlement.BlockWrites | entitlement.BlockEntitlement}}
-	if got := st.Waive(time.Now(), Waiver{Lifts: entitlement.BlockWrites | entitlement.BlockEntitlement}); got != st {
-		t.Errorf("Waive = %+v", got)
-	}
-}
-
-func TestAWaiverThatLiftsNothingLeavesNext(t *testing.T) {
-	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	st := Standing{Standing: entitlement.Standing{Stage: "grace"}, Next: now.Add(7 * day)}
-	if got := st.Waive(now, Waiver{Lifts: entitlement.BlockWrites, Until: now.Add(day)}); got != st {
-		t.Errorf("Waive = %+v", got)
-	}
-}
-
-func TestNextIsTheSoonerOfTheStageAndTheWaiver(t *testing.T) {
-	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	st := Standing{Standing: entitlement.Standing{Stage: "read_only", Block: entitlement.BlockWrites}, Next: now.Add(30 * day)}
-	if got := st.Waive(now, Waiver{Lifts: entitlement.BlockWrites, Until: now.Add(40 * day)}); !got.Next.Equal(now.Add(30 * day)) {
-		t.Errorf("a later waiver moved Next: %+v", got)
-	}
-	if got := st.Waive(now, Waiver{Lifts: entitlement.BlockWrites, Until: now.Add(5 * day)}); !got.Next.Equal(now.Add(5 * day)) {
-		t.Errorf("a sooner waiver did not move Next: %+v", got)
+	for _, tc := range []struct {
+		name    string
+		from    overdue.Standing
+		waivers []overdue.Waiver
+		want    overdue.Standing
+	}{
+		{"one block", locked, []overdue.Waiver{lift(later, mayi.BlockEntitlement)},
+			waived(standing("locked", later, mayi.BlockWrites, mayi.BlockChange, mayi.BlockBilling), mayi.BlockEntitlement)},
+		{"every block", locked, []overdue.Waiver{lift(later, every...)}, waived(standing("locked", later), every...)},
+		{"ending now", locked, []overdue.Waiver{lift(now, every...)}, locked},
+		{"with no end", locked, []overdue.Waiver{lift(time.Time{}, every...)}, locked},
+		{"two, by the sooner end", locked, []overdue.Waiver{lift(later, mayi.BlockWrites), lift(soon, mayi.BlockWrites, mayi.BlockChange)},
+			waived(standing("locked", soon, mayi.BlockEntitlement, mayi.BlockBilling), mayi.BlockWrites, mayi.BlockChange)},
+		{"two of the same block, by the later end", locked, []overdue.Waiver{lift(later, every...), lift(soon, every...)},
+			waived(standing("locked", later), every...)},
+		{"after the next stage", standing("read_only", soon, readOnly...), []overdue.Waiver{lift(later, readOnly...)},
+			waived(standing("read_only", soon), readOnly...)},
+		{"a block the stage does not have", standing("grace", later), []overdue.Waiver{lift(soon, every...)}, standing("grace", later)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.from.Waive(now, tc.waivers...); !same(got, tc.want) {
+				t.Errorf("Waive = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 
-func TestWaiversTogether(t *testing.T) {
-	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	st := Standing{Standing: entitlement.Standing{Stage: "locked", Block: entitlement.BlockWrites | entitlement.BlockEntitlement}}
-	got := st.Waive(now,
-		Waiver{Lifts: entitlement.BlockWrites | entitlement.BlockEntitlement, Until: now.Add(-day)},
-		Waiver{Lifts: entitlement.BlockEntitlement, Until: now.Add(10 * day)},
-		Waiver{Lifts: entitlement.BlockWrites, Until: now.Add(3 * day)},
-	)
-	if got.Block != 0 || got.Waived != entitlement.BlockWrites|entitlement.BlockEntitlement || !got.Next.Equal(now.Add(3*day)) || got.Check(entitlement.Write) != nil {
-		t.Errorf("Waive = %+v", got)
+func TestWaivingAgainKeepsWhatWasWaived(t *testing.T) {
+	now, until := due.Add(40*day), due.Add(50*day)
+	got := policy.At(due, now).
+		Waive(now, overdue.Waiver{Lifts: every[:1], Until: until}).
+		Waive(now, overdue.Waiver{Lifts: every[1:], Until: until})
+	if len(got.Blocks) != 0 || !slices.Equal(got.Waived, every) {
+		t.Errorf("Waive twice = %+v", got)
 	}
 }
 
-func TestAWaiverLiftsTheNewBlocks(t *testing.T) {
-	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	locked := Standing{Standing: entitlement.Standing{Stage: StageLocked, Block: entitlement.BlockWrites | entitlement.BlockChange | entitlement.BlockEntitlement | entitlement.BlockBilling}}
+func TestAStandingDoesNotShareThePolicysBlocks(t *testing.T) {
+	p := overdue.Policy{{Name: "locked", Blocks: []mayi.Block{mayi.BlockWrites}}}
+	p.At(due, due).Blocks[0] = mayi.BlockBilling
+	if p[0].Blocks[0] != mayi.BlockWrites {
+		t.Error("changing a standing changed the policy it came from")
+	}
+}
 
-	renewing := locked.Waive(now, Waiver{Lifts: entitlement.BlockChange, Until: now.Add(day)})
-	if !renewing.Allows(entitlement.Change) || renewing.Allows(entitlement.Read) || !renewing.Blocks(entitlement.BlockBilling) || renewing.Waived != entitlement.BlockChange {
-		t.Errorf("a waiver of changes: %+v", renewing)
+func TestBlocked(t *testing.T) {
+	now := due.Add(40 * day)
+	st := policy.At(due, now)
+	if !st.Blocked(mayi.BlockBilling) {
+		t.Error("a locked tenant's billing is not blocked")
 	}
-	off := locked.Waive(now, Waiver{Lifts: ^entitlement.Block(0), Until: now.Add(day)})
-	if off.Block != 0 || off.Waived != locked.Block || !off.Next.Equal(now.Add(day)) {
-		t.Errorf("a waiver of everything: %+v", off)
+	if st = st.Waive(now, overdue.Waiver{Lifts: every, Until: now.Add(day)}); st.Blocked(mayi.BlockBilling) {
+		t.Error("a waived block is still blocked")
 	}
+}
+
+// Next is the moment the standing next changes: not before it, and not after.
+func TestNextIsWhenTheStandingChanges(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	some := func() []mayi.Block {
+		return slices.DeleteFunc(slices.Clone(every), func(mayi.Block) bool { return r.IntN(2) == 0 })
+	}
+	for range 2000 {
+		p := make(overdue.Policy, r.IntN(5))
+		for i := range p {
+			p[i] = overdue.Stage{Name: string(rune('a' + i)), After: time.Duration(r.IntN(60)) * day, Blocks: some()}
+		}
+		w := make([]overdue.Waiver, r.IntN(4))
+		for i := range w {
+			w[i] = overdue.Waiver{Lifts: some(), Until: due.Add(time.Duration(r.IntN(60*24)) * time.Hour)}
+		}
+		at := func(now time.Time) overdue.Standing { return p.At(due, now).Waive(now, w...) }
+		now := due.Add(time.Duration(r.IntN(70*24)-48) * time.Hour)
+		st := at(now)
+		if st.Next.IsZero() {
+			if end := at(now.Add(1000 * day)); !reflect.DeepEqual(end, st) {
+				t.Fatalf("%v waived by %v: at %v there is no Next, and later %+v became %+v", p, w, now, st, end)
+			}
+			continue
+		}
+		if !st.Next.After(now) {
+			t.Fatalf("%v waived by %v: at %v Next is %v", p, w, now, st.Next)
+		}
+		if before := at(st.Next.Add(-1)); !reflect.DeepEqual(before, st) {
+			t.Fatalf("%v waived by %v: %+v became %+v before Next", p, w, st, before)
+		}
+		if after := at(st.Next); reflect.DeepEqual(after, st) {
+			t.Fatalf("%v waived by %v: %+v did not change at Next", p, w, st)
+		}
+	}
+}
+
+func TestAnUnsetNowGivesNothingAway(t *testing.T) {
+	if got := policy.At(due, time.Time{}); !same(got, overdue.Standing{}) {
+		t.Errorf("At = %+v, want a standing that is not known", got)
+	}
+	locked := policy.At(due, due.Add(40*day))
+	if got := locked.Waive(time.Time{}, overdue.Waiver{Lifts: every, Until: due}); !same(got, locked) {
+		t.Errorf("Waive = %+v, want it unchanged", got)
+	}
+}
+
+func FuzzPolicyAt(f *testing.F) {
+	f.Add(int64(0), int64(7), int64(37), int64(10))
+	f.Fuzz(func(t *testing.T, a, b, c, hours int64) {
+		p := overdue.Policy{
+			{Name: "a", After: time.Duration(a) * time.Hour},
+			{Name: "b", After: time.Duration(b) * time.Hour, Blocks: readOnly},
+			{Name: "c", After: time.Duration(c) * time.Hour, Blocks: every},
+		}
+		now := due.Add(time.Duration(hours) * time.Hour)
+		st := p.At(due, now)
+		if st.Stage == "" {
+			t.Fatal("no stage")
+		}
+		if !st.Next.IsZero() && !st.Next.After(now) {
+			t.Fatalf("Next is %v, not after %v", st.Next, now)
+		}
+	})
 }

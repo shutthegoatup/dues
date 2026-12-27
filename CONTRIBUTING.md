@@ -28,7 +28,7 @@ STRIPE_MOCK_URL=http://127.0.0.1:12111 go test -run 'TestEveryRequest|TestAnUnkn
 - Add a test that fails without your change.
 - For a Stripe request or response, link the page of Stripe's API reference that documents
   it, at the version in `APIVersion`, and send it in `TestEveryRequestIsOneStripeAccepts`.
-- The package depends on the standard library alone. A dependency has to earn its place.
+- `stripe` and `adyen` depend on the standard library alone, and `overdue` on mayi. A dependency has to earn its place.
 - Title the pull request as a [Conventional Commits](https://www.conventionalcommits.org/)
   header, such as `fix: …`, written for a user. Mark a breaking change with `!`, as in
   `feat!: …`, and start a paragraph of the description with `BREAKING CHANGE:` saying what

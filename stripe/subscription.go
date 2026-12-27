@@ -304,7 +304,7 @@ type CollectionParams struct {
 }
 
 // SetCollectionPaused pauses or resumes collecting a subscription's payments: what a host
-// does while a standing has [github.com/shutthegoatup/dues/entitlement.BlockBilling].
+// does while a standing has [github.com/shutthegoatup/mayi.BlockBilling].
 // While paused, each invoice the subscription raises is voided, so nothing accrues for the
 // period, and its status stays as it was. An invoice raised before the pause is still open
 // and still retried, and paying it is what ends the standing that paused collection.
