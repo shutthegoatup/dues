@@ -9,8 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"time"
-
-	"github.com/shutthegoatup/dues/entitlement"
 )
 
 // SubscriptionStatus is a Stripe subscription's status. Stripe moves it, as
@@ -73,34 +71,14 @@ const (
 // trial, or a subscription that is active, past due, unpaid or whose first payment has not
 // cleared yet. One canceled, paused or whose first payment expired is not. Whether a live
 // subscription's tenant is behind on paying is a separate question, which
-// [Client.UnpaidSince] and the host's [entitlement.Policy] answer.
+// [Client.UnpaidSince] and the host's [github.com/shutthegoatup/dues/overdue.Policy]
+// answer.
 func (s Subscription) Live() bool {
 	switch s.Status {
 	case SubscriptionTrialing, SubscriptionActive, SubscriptionPastDue, SubscriptionUnpaid, SubscriptionIncomplete:
 		return true
 	default:
 		return false
-	}
-}
-
-// Standing returns what the subscription's status blocks, named by the status. A trial and a
-// paid-up subscription block nothing, and nor does one whose renewal failed (past_due)
-// while Stripe retries the payment: the retry schedule is the grace period. Configure
-// Stripe to cancel the subscription or mark it unpaid when the retries run out, or
-// past_due lasts for ever. Every other status, including one whose first payment never
-// cleared, blocks the plan.
-//
-// Deprecated: a subscription's status is how Stripe's collection is going, not what the
-// tenant may do, and taking one for the other cuts a customer off on Stripe's retry
-// schedule rather than the host's terms for it. Use [Subscription.Live] for whether there
-// is a plan, and an [entitlement.Policy] measured from [Client.UnpaidSince] for what being
-// behind on paying blocks.
-func (s Subscription) Standing() entitlement.Standing {
-	switch s.Status {
-	case SubscriptionActive, SubscriptionTrialing, SubscriptionPastDue:
-		return entitlement.Standing{Stage: string(s.Status)}
-	default:
-		return entitlement.Standing{Stage: string(s.Status), Block: entitlement.BlockEntitlement}
 	}
 }
 
@@ -326,14 +304,13 @@ type CollectionParams struct {
 }
 
 // SetCollectionPaused pauses or resumes collecting a subscription's payments: what a host
-// does while a standing has [entitlement.BlockBilling], Kill Bill's blockBilling. While
-// paused, each invoice the subscription raises is voided, so nothing accrues for the
-// period, and its status stays as it was. An invoice raised before the pause is still open and still
-// retried, and paying it is what ends the standing that paused collection.
+// does while a standing has [github.com/shutthegoatup/mayi.BlockBilling].
+// While paused, each invoice the subscription raises is voided, so nothing accrues for the
+// period, and its status stays as it was. An invoice raised before the pause is still open
+// and still retried, and paying it is what ends the standing that paused collection.
 //
 // Nothing calls it for the host: compare the stored [Subscription.CollectionPause] with
-// [PauseVoid] on each change of standing, and at [entitlement.Standing.Next], and call it
-// when they differ.
+// [PauseVoid] on each change of standing, and at its Next, and call it when they differ.
 func (c *Client) SetCollectionPaused(ctx context.Context, id string, p CollectionParams) (Subscription, error) {
 	form := url.Values{"pause_collection": {""}}
 	if p.Paused {

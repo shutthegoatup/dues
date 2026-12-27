@@ -3,15 +3,14 @@ package adyen
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
-	"time"
+
+	"github.com/shutthegoatup/dues/internal/transport"
 )
 
 // APIVersion is the Checkout API version every request uses.
@@ -26,10 +25,9 @@ func LiveURL(prefix string) string {
 	return "https://" + prefix + "-checkout-live.adyenpayments.com/checkout/" + APIVersion
 }
 
-const (
-	maxResponse       = 4 << 20
-	maxIdempotencyKey = 64
-)
+const maxIdempotencyKey = 64
+
+const provider = "adyen"
 
 // Client calls Adyen's Checkout API for one merchant account. Its zero value is not
 // usable: set APIKey, MerchantAccount and BaseURL. It is safe for concurrent use.
@@ -46,8 +44,6 @@ type Client struct {
 	// HTTPClient defaults to a client with a 30 second timeout.
 	HTTPClient *http.Client
 }
-
-var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 // Error is a response from Adyen that was not a success.
 type Error struct {
@@ -85,39 +81,7 @@ func Retryable(err error) bool {
 	if e, ok := errors.AsType[*Error](err); ok {
 		return e.transient
 	}
-	_, ok := errors.AsType[*noAnswer](err)
-	return ok
-}
-
-// noAnswer is a request that failed before Adyen answered it, so it may have been done.
-type noAnswer struct{ err error }
-
-func (e *noAnswer) Error() string { return e.err.Error() }
-func (e *noAnswer) Unwrap() error { return e.err }
-
-func unanswered(repeatable bool, err error) error {
-	if _, bad := errors.AsType[*tls.CertificateVerificationError](err); bad || !repeatable {
-		return err
-	}
-	return &noAnswer{err}
-}
-
-// checkBaseURL allows plain HTTP only to this machine, since the API key travels in every
-// request.
-func checkBaseURL(base string) error {
-	u, err := url.Parse(base)
-	if err == nil && (u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname())) {
-		return nil
-	}
-	return fmt.Errorf("adyen: BaseURL %q is not https, or http to this machine", base)
-}
-
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return transport.Unanswered(provider, err)
 }
 
 var (
@@ -145,8 +109,8 @@ func (c *Client) do(ctx context.Context, r call, out any) error {
 	case len(r.idempotencyKey) > maxIdempotencyKey:
 		return fmt.Errorf("adyen: idempotency key is %d bytes, more than %d", len(r.idempotencyKey), maxIdempotencyKey)
 	}
-	if err := checkBaseURL(c.BaseURL); err != nil {
-		return err
+	if err := transport.CheckBaseURL(c.BaseURL); err != nil {
+		return fmt.Errorf("adyen: %w", err)
 	}
 	repeatable := r.method != http.MethodPost || r.idempotencyKey != ""
 	target := c.BaseURL + r.path
@@ -174,30 +138,21 @@ func (c *Client) do(ctx context.Context, r call, out any) error {
 		req.Header.Set("Idempotency-Key", r.idempotencyKey)
 	}
 
-	hc := c.HTTPClient
-	if hc == nil {
-		hc = defaultHTTPClient
-	}
-	resp, err := hc.Do(req)
+	resp, err := transport.Do(provider, c.HTTPClient, req, repeatable)
 	if err != nil {
-		return unanswered(repeatable, fmt.Errorf("adyen: %s %s: %w", r.method, r.path, err))
+		return fmt.Errorf("adyen: %s %s: %w", r.method, r.path, err)
 	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
-	if err != nil {
-		return unanswered(repeatable, fmt.Errorf("adyen: %s %s: reading response: %w", r.method, r.path, err))
-	}
-	if resp.StatusCode >= 300 {
+	if resp.Status >= 300 {
 		var e Error
-		_ = json.Unmarshal(raw, &e)
-		e.HTTPStatus = resp.StatusCode
+		_ = json.Unmarshal(resp.Body, &e)
+		e.HTTPStatus = resp.Status
 		e.transient = resp.Header.Get("Transient-Error") == "true"
 		return &e
 	}
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return fmt.Errorf("adyen: %s %s: decoding response: %w", r.method, r.path, err)
 	}
 	return nil

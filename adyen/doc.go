@@ -18,7 +18,8 @@
 // An authorised charge moves the paid-until day on a period. A [*Refusal] leaves it, and
 // the host charges again on its own schedule, each time as a new attempt. While it is
 // unpaid, the tenant's standing comes from the day it was paid until, through an
-// entitlement.Policy, the same as for a tenant invoiced by hand:
+// [github.com/shutthegoatup/dues/overdue.Policy], the same as for a tenant invoiced by
+// hand:
 //
 //	st := policy.At(org.PaidUntil, time.Now())
 //

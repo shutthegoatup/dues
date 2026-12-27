@@ -1,6 +1,6 @@
 # dues
 
-Stripe Billing, Adyen payments, and provider-neutral entitlement, for Go. README.md and CONTRIBUTING.md say how to build and test.
+Stripe Billing and Adyen payments, and the standing of a tenant that owes, for Go. README.md and CONTRIBUTING.md say how to build and test.
 
 ## Shared resources
 

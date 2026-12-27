@@ -17,8 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shutthegoatup/dues/entitlement"
+	"github.com/shutthegoatup/dues/overdue"
 	"github.com/shutthegoatup/dues/stripe"
+	"github.com/shutthegoatup/mayi"
 )
 
 const secret = "whsec_scenario"
@@ -230,13 +231,13 @@ type host struct {
 	latest map[string]stripe.Subscription
 	unpaid map[string]time.Time
 	// terms is a customer's own policy, such as an enterprise customer's longer one.
-	terms   map[string]entitlement.Policy
-	waivers map[string][]entitlement.Waiver
+	terms   map[string]overdue.Policy
+	waivers map[string][]overdue.Waiver
 }
 
-var readOnlyAfterAWeek = entitlement.Policy{
+var readOnlyAfterAWeek = overdue.Policy{
 	{Name: "grace"},
-	{Name: "read_only", After: 7 * 24 * time.Hour, Block: entitlement.BlockWrites},
+	{Name: "read_only", After: 7 * 24 * time.Hour, Blocks: []mayi.Block{mayi.BlockWrites}},
 }
 
 func newHost(f *fakeStripe, c *stripe.Client) *host {
@@ -246,8 +247,8 @@ func newHost(f *fakeStripe, c *stripe.Client) *host {
 		now:     f.clock,
 		latest:  map[string]stripe.Subscription{},
 		unpaid:  map[string]time.Time{},
-		terms:   map[string]entitlement.Policy{},
-		waivers: map[string][]entitlement.Waiver{},
+		terms:   map[string]overdue.Policy{},
+		waivers: map[string][]overdue.Waiver{},
 	}
 }
 
@@ -276,9 +277,9 @@ func (h *host) receive(t *testing.T, d delivery) {
 	}
 }
 
-func (h *host) standing(sub stripe.Subscription) entitlement.Standing {
+func (h *host) standing(sub stripe.Subscription) overdue.Standing {
 	if !sub.Live() {
-		return entitlement.Standing{Stage: string(sub.Status), Block: entitlement.BlockEntitlement}
+		return overdue.Standing{Standing: mayi.Standing{Stage: string(sub.Status), Blocks: []mayi.Block{mayi.BlockEntitlement}}}
 	}
 	policy, ok := h.terms[sub.CustomerID]
 	if !ok {
@@ -288,8 +289,30 @@ func (h *host) standing(sub stripe.Subscription) entitlement.Standing {
 	return policy.At(h.unpaid[sub.CustomerID], now).Waive(now, h.waivers[sub.CustomerID]...)
 }
 
+var (
+	catalogue    = mayi.NewCatalogue()
+	readProject  = catalogue.Action("project.read", "project", mayi.Read)
+	writeProject = catalogue.Action("project.create", "project", mayi.Write)
+)
+
+// decide is mayi's answer to someone whose role allows the action.
+func decide(a mayi.Action, st overdue.Standing) error {
+	d, err := mayi.Decide(a, mayi.Resource{Type: "project"}, mayi.Inputs{Permission: mayi.Permitted, Standing: st.Standing})
+	if err != nil {
+		return err
+	}
+	if !d.Allowed() {
+		return refusal{d}
+	}
+	return nil
+}
+
+type refusal struct{ mayi.Decision }
+
+func (r refusal) Error() string { return r.String() }
+
 func (h *host) createProject(subscription string) error {
-	return h.standing(h.latest[subscription]).Check(entitlement.Write)
+	return decide(writeProject, h.standing(h.latest[subscription]))
 }
 
 // reconcile is what the host runs on each change of standing and at its Next: Stripe stops
@@ -297,7 +320,7 @@ func (h *host) createProject(subscription string) error {
 func (h *host) reconcile(t *testing.T, subscription string) {
 	t.Helper()
 	sub := h.latest[subscription]
-	hold := h.standing(sub).Blocks(entitlement.BlockBilling)
+	hold := h.standing(sub).Blocked(mayi.BlockBilling)
 	if hold == (sub.CollectionPause == stripe.PauseVoid) {
 		return
 	}
@@ -356,8 +379,8 @@ func TestASeatSubscriptionsLife(t *testing.T) {
 			t.Fatalf("%s: creating a project allowed = %v (%v)", step.name, allowed, err)
 		}
 		if err != nil {
-			d, ok := errors.AsType[*entitlement.Denial](err)
-			if !ok || d.Reason() != entitlement.ReasonStanding || d.Stage() != step.refused {
+			d, ok := errors.AsType[refusal](err)
+			if !ok || d.Reason() != mayi.ReasonStanding || d.Stage() != step.refused {
 				t.Fatalf("%s: denial %+v", step.name, d)
 			}
 		}
@@ -498,11 +521,10 @@ func TestAReplayedEventIsRefused(t *testing.T) {
 
 func TestAStudioInvoicedByHandLapses(t *testing.T) {
 	const day = 24 * time.Hour
-	policy := entitlement.Policy{
-		{Name: entitlement.StageGrace},
-		{Name: entitlement.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
-		{Name: entitlement.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
-			entitlement.BlockEntitlement | entitlement.BlockBilling},
+	policy := overdue.Policy{
+		{Name: overdue.StageGrace},
+		{Name: overdue.StageReadOnly, After: 7 * day, Blocks: []mayi.Block{mayi.BlockWrites, mayi.BlockChange}},
+		{Name: overdue.StageLocked, After: 37 * day, Blocks: []mayi.Block{mayi.BlockWrites, mayi.BlockChange, mayi.BlockEntitlement, mayi.BlockBilling}},
 	}
 	due := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	steps := []struct {
@@ -516,13 +538,13 @@ func TestAStudioInvoicedByHandLapses(t *testing.T) {
 	}
 	for _, step := range steps {
 		st := policy.At(due, due.Add(step.at))
-		readErr, writeErr := st.Check(entitlement.Read), st.Check(entitlement.Write)
+		readErr, writeErr := decide(readProject, st), decide(writeProject, st)
 		if (readErr == nil) != step.reads || (writeErr == nil) != step.writes {
 			t.Errorf("at %s: %s reads %v writes %v", step.at, st.Stage, readErr, writeErr)
 		}
 	}
 	// Paying on day 25, while read-only, moves the due date to the next renewal.
-	if st := policy.At(due.AddDate(0, 1, 0), due.Add(25*day)); st.Block != 0 || st.Stage != "active" {
+	if st := policy.At(due.AddDate(0, 1, 0), due.Add(25*day)); len(st.Blocks) != 0 || st.Stage != "active" {
 		t.Errorf("after paying, %+v", st)
 	}
 }
@@ -564,16 +586,16 @@ func TestBeingBehindOnPayingIsTheHostsTermsNotStripes(t *testing.T) {
 		return sub.ID
 	}
 	studio, enterprise, waived := subscribe("cus_studio"), subscribe("cus_enterprise"), subscribe("cus_waived")
-	h.terms["cus_enterprise"] = entitlement.Policy{
+	h.terms["cus_enterprise"] = overdue.Policy{
 		{Name: "grace"},
-		{Name: "read_only", After: 60 * day, Block: entitlement.BlockWrites},
+		{Name: "read_only", After: 60 * day, Blocks: []mayi.Block{mayi.BlockWrites}},
 	}
 
 	for _, sub := range []string{studio, enterprise, waived} {
 		h.receive(t, fake.event(sub, "past_due", true))
 	}
 	fake.advance(21 * day)
-	h.waivers["cus_waived"] = []entitlement.Waiver{{Lifts: entitlement.BlockWrites, Until: fake.clock().Add(10 * day)}}
+	h.waivers["cus_waived"] = []overdue.Waiver{{Lifts: []mayi.Block{mayi.BlockWrites}, Until: fake.clock().Add(10 * day)}}
 	for _, sub := range []string{studio, enterprise, waived} {
 		h.receive(t, fake.event(sub, "unpaid", false))
 	}
@@ -619,11 +641,10 @@ func TestALockedTenantAccruesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.terms["cus_1"] = entitlement.Policy{
-		{Name: entitlement.StageGrace},
-		{Name: entitlement.StageReadOnly, After: 7 * day, Block: entitlement.BlockWrites | entitlement.BlockChange},
-		{Name: entitlement.StageLocked, After: 37 * day, Block: entitlement.BlockWrites | entitlement.BlockChange |
-			entitlement.BlockEntitlement | entitlement.BlockBilling},
+	h.terms["cus_1"] = overdue.Policy{
+		{Name: overdue.StageGrace},
+		{Name: overdue.StageReadOnly, After: 7 * day, Blocks: []mayi.Block{mayi.BlockWrites, mayi.BlockChange}},
+		{Name: overdue.StageLocked, After: 37 * day, Blocks: []mayi.Block{mayi.BlockWrites, mayi.BlockChange, mayi.BlockEntitlement, mayi.BlockBilling}},
 	}
 
 	h.receive(t, fake.event(sub.ID, "past_due", true))
@@ -649,7 +670,7 @@ func TestALockedTenantAccruesNothing(t *testing.T) {
 	if err != nil || len(voided) != 1 {
 		t.Fatalf("invoices voided while locked: %+v, %v", voided, err)
 	}
-	if err := h.standing(h.latest[sub.ID]).Check(entitlement.Read); err == nil {
+	if err := decide(readProject, h.standing(h.latest[sub.ID])); err == nil {
 		t.Error("locked, still reading")
 	}
 
