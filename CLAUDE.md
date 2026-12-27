@@ -1,4 +1,4 @@
-# billing
+# dues
 
 Stripe Billing, Adyen payments, and provider-neutral entitlement, for Go. README.md and CONTRIBUTING.md say how to build and test.
 

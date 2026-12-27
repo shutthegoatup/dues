@@ -1,3 +1,3 @@
-module github.com/shutthegoatup/billing
+module github.com/shutthegoatup/dues
 
 go 1.26

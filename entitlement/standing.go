@@ -12,7 +12,7 @@ import (
 //
 // None of them does anything by itself. [Standing.Allows] answers for the bits about
 // access; BlockBilling refuses no request and is the host's to act on, such as with
-// [github.com/shutthegoatup/billing/stripe.Client.SetCollectionPaused].
+// [github.com/shutthegoatup/dues/stripe.Client.SetCollectionPaused].
 type Block uint8
 
 const (

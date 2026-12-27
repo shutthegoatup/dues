@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"time"
 
-	"github.com/shutthegoatup/billing/entitlement"
+	"github.com/shutthegoatup/dues/entitlement"
 )
 
 func ExamplePolicy_At() {
