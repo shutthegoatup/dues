@@ -2,16 +2,15 @@ package stripe
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
+
+	"github.com/shutthegoatup/billing/internal/transport"
 )
 
 // APIVersion is the Stripe API version every request is pinned to. Webhook endpoints
@@ -19,7 +18,7 @@ import (
 // sides of the 2025-03-31.basil change, so an older endpoint still decodes.
 const APIVersion = "2025-08-27.basil"
 
-const maxResponse = 4 << 20
+const provider = "stripe"
 
 // Client calls Stripe Billing with one secret key. Its zero value is not usable: set
 // APIKey. It is safe for concurrent use.
@@ -37,8 +36,6 @@ type Client struct {
 	// HTTPClient defaults to a client with a 30 second timeout.
 	HTTPClient *http.Client
 }
-
-var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 // Error is a response from Stripe that was not a success.
 type Error struct {
@@ -99,41 +96,7 @@ func Retryable(err error) bool {
 		return e.HTTPStatus == http.StatusConflict || e.HTTPStatus == http.StatusTooManyRequests ||
 			e.HTTPStatus >= 500 && e.repeatable
 	}
-	_, ok := errors.AsType[*noAnswer](err)
-	return ok
-}
-
-// noAnswer is a request that failed before Stripe answered it, so it may have been done.
-type noAnswer struct{ err error }
-
-func (e *noAnswer) Error() string { return e.err.Error() }
-func (e *noAnswer) Unwrap() error { return e.err }
-
-// unanswered marks err retryable if Stripe does the request at most once and a
-// certificate did not stop it.
-func unanswered(repeatable bool, err error) error {
-	if _, bad := errors.AsType[*tls.CertificateVerificationError](err); bad || !repeatable {
-		return err
-	}
-	return &noAnswer{err}
-}
-
-// checkBaseURL allows plain HTTP only to this machine, such as a stripe-mock, since the
-// secret key travels in every request.
-func checkBaseURL(base string) error {
-	u, err := url.Parse(base)
-	if err == nil && (u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname())) {
-		return nil
-	}
-	return fmt.Errorf("stripe: BaseURL %q is not https, or http to this machine", base)
-}
-
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return transport.Unanswered(provider, err)
 }
 
 var errNoAPIKey = errors.New("stripe: no API key")
@@ -157,8 +120,8 @@ func (c *Client) do(ctx context.Context, r call, out any) error {
 	if base == "" {
 		base = "https://api.stripe.com"
 	}
-	if err := checkBaseURL(base); err != nil {
-		return err
+	if err := transport.CheckBaseURL(base); err != nil {
+		return fmt.Errorf("stripe: %w", err)
 	}
 	repeatable := method != http.MethodPost || idempotencyKey != "" || r.sets
 	target := base + path
@@ -187,26 +150,17 @@ func (c *Client) do(ctx context.Context, r call, out any) error {
 		req.Header.Set("Idempotency-Key", idempotencyKey)
 	}
 
-	hc := c.HTTPClient
-	if hc == nil {
-		hc = defaultHTTPClient
-	}
-	resp, err := hc.Do(req)
+	resp, err := transport.Do(provider, c.HTTPClient, req, repeatable)
 	if err != nil {
-		return unanswered(repeatable, fmt.Errorf("stripe: %s %s: %w", method, path, err))
+		return fmt.Errorf("stripe: %s %s: %w", method, path, err)
 	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
-	if err != nil {
-		return unanswered(repeatable, fmt.Errorf("stripe: %s %s: reading response: %w", method, path, err))
-	}
-	if resp.StatusCode >= 300 {
+	if resp.Status >= 300 {
 		var wrapped struct {
 			Error Error `json:"error"`
 		}
-		_ = json.Unmarshal(raw, &wrapped)
+		_ = json.Unmarshal(resp.Body, &wrapped)
 		e := wrapped.Error
-		e.HTTPStatus = resp.StatusCode
+		e.HTTPStatus = resp.Status
 		e.RequestID = resp.Header.Get("Request-Id")
 		e.shouldRetry = resp.Header.Get("Stripe-Should-Retry")
 		e.repeatable = repeatable
@@ -215,7 +169,7 @@ func (c *Client) do(ctx context.Context, r call, out any) error {
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return fmt.Errorf("stripe: %s %s: decoding response: %w", method, path, err)
 	}
 	return nil

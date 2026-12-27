@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shutthegoatup/billing/internal/transport"
 )
 
 func TestRequestFailures(t *testing.T) {
@@ -40,7 +42,7 @@ func TestRequestFailures(t *testing.T) {
 		{
 			name: "a body larger than any Stripe sends",
 			handler: func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = io.WriteString(w, `{"id":"`+strings.Repeat("x", maxResponse)+`"}`)
+				_, _ = io.WriteString(w, `{"id":"`+strings.Repeat("x", transport.MaxBody)+`"}`)
 			},
 			check: func(t *testing.T, err error) {
 				if err == nil || !strings.Contains(err.Error(), "decoding") {
@@ -329,11 +331,6 @@ func TestPlainHTTPIsOnlyForThisMachine(t *testing.T) {
 		_, err := (&Client{APIKey: "sk_test", BaseURL: base}).GetSubscription(t.Context(), "sub_1")
 		if err == nil || !strings.Contains(err.Error(), "BaseURL") {
 			t.Errorf("BaseURL %q: err = %v, want it refused before the key is sent", base, err)
-		}
-	}
-	for _, host := range []string{"localhost", "[::1]"} {
-		if err := checkBaseURL("http://" + host + ":12111"); err != nil {
-			t.Errorf("checkBaseURL(http://%s) = %v", host, err)
 		}
 	}
 }

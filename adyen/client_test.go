@@ -66,20 +66,11 @@ func TestAClientMustBeConfigured(t *testing.T) {
 	}
 }
 
-func TestPlainHTTPIsOnlyForThisMachine(t *testing.T) {
-	for base, ok := range map[string]bool{
-		"https://checkout-test.adyen.com/v72": true,
-		"http://127.0.0.1:8080":               true,
-		"http://localhost":                    true,
-		"http://[::1]:1":                      true,
-		"http://checkout-test.adyen.com":      false,
-		"http://10.0.0.1":                     false,
-		"ftp://127.0.0.1":                     false,
-		"://":                                 false,
-	} {
-		if err := checkBaseURL(base); (err == nil) != ok {
-			t.Errorf("checkBaseURL(%q) = %v", base, err)
-		}
+func TestABaseURLThatWouldLeakTheKeyIsRefused(t *testing.T) {
+	c := &Client{APIKey: "k", MerchantAccount: "m", BaseURL: "http://checkout-test.adyen.com"}
+	_, err := c.StoredPaymentMethods(t.Context(), "org:42")
+	if err == nil || err.Error() != `adyen: BaseURL "http://checkout-test.adyen.com" is not https, or http to this machine` {
+		t.Errorf("err = %v, want it refused before the key is sent", err)
 	}
 }
 
