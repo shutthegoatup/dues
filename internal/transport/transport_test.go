@@ -47,3 +47,39 @@ func TestAnUnansweredRequestIsItsOwnProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestDoesNotFollowRedirects(t *testing.T) {
+	var forwarded string
+	hc := &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "provider.example" {
+			return &http.Response{
+				StatusCode: http.StatusFound,
+				Header:     http.Header{"Location": {"https://other.example/"}},
+				Body:       http.NoBody,
+				Request:    r,
+			}, nil
+		}
+		forwarded = r.Header.Get("X-API-Key")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       http.NoBody,
+			Request:    r,
+		}, nil
+	})}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://provider.example/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-API-Key", "secret")
+	resp, err := transport.Do("adyen", hc, req, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != http.StatusFound {
+		t.Errorf("status = %d, want %d", resp.Status, http.StatusFound)
+	}
+	if forwarded != "" {
+		t.Errorf("redirect forwarded X-API-Key %q", forwarded)
+	}
+}

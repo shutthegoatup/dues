@@ -32,7 +32,11 @@ func Do(provider string, hc *http.Client, req *http.Request, repeatable bool) (R
 	if hc == nil {
 		hc = defaultClient
 	}
-	resp, err := hc.Do(req) //nolint:gosec // The host sets the base URL, and CheckBaseURL limits it.
+	client := *hc
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := client.Do(req) //nolint:gosec // The host sets the base URL, and CheckBaseURL limits it.
 	if err != nil {
 		return Response{}, unanswered(provider, repeatable, err)
 	}
